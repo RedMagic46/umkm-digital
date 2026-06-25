@@ -1,0 +1,222 @@
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  SELLER
+  CUSTOMER
+}
+
+model User {
+  id              String           @id @default(uuid())
+  username        String           @unique
+  email           String           @unique
+  password        String
+  role            Role             @default(CUSTOMER)
+  status          String           @default("aktif") // "aktif" or "nonaktif"
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  
+  sellerProfile   SellerProfile?
+  customerProfile CustomerProfile?
+  notifications   Notification[]
+  transactions    Transaction[]
+  carts           Cart[]
+
+  @@map("users")
+}
+
+model SellerProfile {
+  id              String    @id @default(uuid())
+  userId          String    @unique @map("user_id")
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shopName        String    @map("shop_name")
+  shopDescription String?   @map("shop_description")
+  shopAddress     String?   @map("shop_address")
+  
+  products        Product[]
+
+  @@map("seller_profiles")
+}
+
+model CustomerProfile {
+  id            String    @id @default(uuid())
+  userId        String    @unique @map("user_id")
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName      String?   @map("full_name")
+  phone         String?
+  birthdate     DateTime?
+  address       String?
+  postalCode    String?   @map("postal_code")
+  receiverPhone String?   @map("receiver_phone")
+  avatar        String?   // Base64 string or URL
+  lastModified  String?   @map("last_modified")
+
+  @@map("customer_profiles")
+}
+
+model Category {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  products  Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id           String         @id @default(uuid())
+  name         String
+  description  String?
+  price        Float
+  stock        Int            @default(0)
+  status       String         @default("aktif") // "aktif" or "nonaktif"
+  rating       Float          @default(5.0)
+  ulasanCount  Int            @default(0) @map("ulasan_count")
+  
+  sellerId     String         @map("seller_id")
+  seller       SellerProfile  @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  
+  categoryId   String         @map("category_id")
+  category     Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  
+  images       ProductImage[]
+  cartItems    CartItem[]
+  txItems      TransactionItem[]
+  reviews      Review[]
+
+  @@map("products")
+}
+
+model ProductImage {
+  id        String   @id @default(uuid())
+  productId String   @map("product_id")
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String   // Base64 or image URL
+
+  @@map("product_images")
+}
+
+model Cart {
+  id        String     @id @default(uuid())
+  userId    String     @unique @map("user_id")
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     CartItem[]
+  createdAt DateTime   @default(now()) @map("created_at")
+  updatedAt DateTime   @updatedAt @map("updated_at")
+
+  @@map("carts")
+}
+
+model CartItem {
+  id        String   @id @default(uuid())
+  cartId    String   @map("cart_id")
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId String   @map("product_id")
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity  Int      @default(1)
+
+  @@map("cart_items")
+}
+
+model Transaction {
+  id              String            @id // Format TX-xxxxxx or uuid
+  userId          String            @map("user_id")
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subtotal        Float
+  shippingFee     Float             @map("shipping_fee")
+  serviceFee      Float             @map("service_fee")
+  discount        Float             @default(0.0)
+  total           Float
+  shippingAddress String            @map("shipping_address")
+  postalCode      String            @map("postal_code")
+  phone           String
+  paymentMethod   String            @default("QRIS") @map("payment_method")
+  paymentStatus   String            @default("Pending") @map("payment_status") // Pending, Menunggu Verifikasi, Diproses, Dikirim, Selesai, Dibatalkan
+  proofImage      String?           @map("proof_image") // Base64 or image path
+  date            DateTime          @default(now())
+  
+  items           TransactionItem[]
+  payment         Payment?
+
+  @@map("transactions")
+}
+
+model TransactionItem {
+  id            String      @id @default(uuid())
+  transactionId String      @map("transaction_id")
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  productId     String      @map("product_id")
+  product       Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity      Int
+  price         Float       // Price of product at transaction time
+
+  @@map("transaction_items")
+}
+
+model Payment {
+  id            String        @id @default(uuid())
+  transactionId String        @unique @map("transaction_id")
+  transaction   Transaction   @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  amount        Float
+  status        String        @default("Pending") // Pending, Verified, Rejected
+  createdAt     DateTime      @default(now()) @map("created_at")
+  
+  proof         PaymentProof?
+
+  @@map("payments")
+}
+
+model PaymentProof {
+  id         String   @id @default(uuid())
+  paymentId  String   @unique @map("payment_id")
+  payment    Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  imageUrl   String   @map("image_url") // Base64 or URL
+  uploadedAt DateTime @default(now()) @map("uploaded_at")
+
+  @@map("payment_proofs")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  desc      String
+  category  String   // transaksi, promo, sistem, stok
+  read      Boolean  @default(false)
+  date      DateTime @default(now())
+  iconColor String?  @map("icon_color")
+  iconSvg   String?  @map("icon_svg")
+
+  @@map("notifications")
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  productId String   @map("product_id")
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  username  String
+  author    String
+  rating    Int
+  content   String?
+  date      DateTime @default(now())
+
+  @@map("reviews")
+}
+
+model AiKnowledge {
+  key   String @id
+  value String
+
+  @@map("ai_knowledge")
+}
